@@ -5,7 +5,7 @@
 SSD WriteWatch is a free, open-source **SSD write monitor for Windows 10 and 11**. It runs quietly in the system tray, records how much data every process writes each day, and shows you a clean **Top 10 writers** list, so you can spot software that is causing excessive disk writes and unnecessary SSD wear.
 
 <!-- Add a screenshot at docs/screenshot.png and uncomment the next line -->
-<!-- ![SSD WriteWatch screenshot](docs/screenshot.png) -->
+[SSD WriteWatch screenshot](docs/screenshot.png)
 
 ---
 
