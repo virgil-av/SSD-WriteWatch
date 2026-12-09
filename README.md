@@ -8,6 +8,7 @@ SSD WriteWatch is a free, open-source **SSD write monitor for Windows 10 and 11*
   <img src="docs/screenshot.png" width="750" style="margin:5px;" />
 </p>
 
+---
 
 ## Why this exists
 
@@ -29,17 +30,18 @@ This project is not affiliated with NVIDIA, AMD, Adobe or Microsoft.
 
 ## Features
 
-- **Per-process write tracking**: samples every process every 10 seconds and logs daily totals.
-- **Top 10 writers**: ranked list with bars, for Today, the last 7 days or the last 30 days.
-- **Physical disk writes**: the real system-wide total written to your drives, shown alongside the per-app numbers.
-- **14-day trend chart**: spot the day something started misbehaving.
-- **System tray app**: close or minimize the window and it keeps monitoring in the background.
-- **Alerts**: a tray notification when any single app writes more than your threshold in a day (default 5 GB, configurable).
-- **Readable names**: `msedge.exe` shows as "Microsoft Edge", `MsMpEng.exe` as "Windows Defender", and so on.
-- **Export to CSV**: your full daily history, ready for Excel or your own analysis.
-- **Clear history**: delete everything, or only data older than 7, 30 or 90 days.
-- **Dark and light mode**.
-- **Private and offline**: all data stays in a local SQLite file. Nothing is uploaded and no network access is needed after installation.
+- **System SSD only.** On first start the app finds the physical disk behind your system drive (normally `C:`) and monitors only that disk. Other drives are never listed, recorded or shown.
+- **Exact writes.** Windows' own write counter for that one disk, sampled every 5 seconds.
+- **SMART as the health source.** Lifetime host writes and reads, life used, available spare, temperature, power-on time, power cycles, unsafe shutdowns, media errors, and NAND writes (write amplification) when the drive reports them. NVMe drives are read natively through Windows, so no extra software is needed. SATA SSDs use [smartmontools](https://www.smartmontools.org/) when installed, with Windows reliability counters as a last resort.
+- **Endurance outlook.** An estimate of how long the drive lasts at your current write rate, based on SMART life used or the rated TBW you enter.
+- **Daily trend from two sources.** Switch the chart between the Windows counter and SMART. SMART also captures writes made while the app was not running.
+- **Reconciliation.** The **Check** tab compares the Windows counter, app-reported writes and SMART, and explains in plain language whether they agree.
+- **Evidence-only app attribution.** Only the share of an app's open files that live on the SSD is counted. Apps proven to work on other drives are excluded, and apps with no evidence are never charged to the SSD.
+- **Top 10 apps**, scaled so the estimates can never exceed the SSD's real write counter, with the app's own figure shown beside each.
+- **Alerts:** per-app write alerts, plus SSD health alerts (critical warning, low spare, media errors, wear, overheating).
+- **System tray app**, **CSV export**, **clear history**, dark and light mode.
+- **Built to survive problems:** a launcher that installs and repairs dependencies, error dialogs instead of silent failures, a log file, single-instance protection, a database that repairs itself if damaged, a watchdog that restarts crashed monitoring threads, and a `--check` diagnostic mode.
+- **Private and offline.** All data stays in a local SQLite file.
 
 ---
 
@@ -53,20 +55,24 @@ This project is not affiliated with NVIDIA, AMD, Adobe or Microsoft.
 ### Easiest way
 
 1. Download or clone this repository.
-2. Double-click **`Launch_SSD_Monitor_v2.bat`**.
+2. Double-click **`Launch_SSD_Monitor_v5.bat`**.
 
 The launcher installs the required packages on first run, asks for Administrator rights (so every process can be seen), and starts the app with no console window.
+
+### Diagnose problems
+
+Run **`Diagnose_SSD_Monitor.bat`**. It prints a checklist of everything the monitor needs.
 
 ### Manual way
 
 ```bash
 pip install psutil pystray pillow customtkinter
-pythonw ssd_write_monitor_v2.py
+pythonw ssd_write_monitor_v5.py
 ```
 
 ### Start with Windows
 
-Press `Win + R`, type `shell:startup`, and put a shortcut to `Launch_SSD_Monitor_v2.bat` in the folder that opens. If you don't want a UAC prompt at every login, open the .bat in a text editor and set `RUN_AS_ADMIN=0`. Some protected system processes will then be hidden.
+Press `Win + R`, type `shell:startup`, and put a shortcut to `Launch_SSD_Monitor_v5.bat` in the folder that opens. If you don't want a UAC prompt at every login, open the .bat in a text editor and set `RUN_AS_ADMIN=0`. Some protected system processes will then be hidden.
 
 ---
 
@@ -89,30 +95,35 @@ Press `Win + R`, type `shell:startup`, and put a shortcut to `Launch_SSD_Monitor
 
 ## How it works
 
-A background thread uses [`psutil`](https://github.com/giampaolo/psutil) to read each process's cumulative `write_bytes` counter every 10 seconds and records the difference since the previous reading. Daily totals are saved to a SQLite database every minute. The window reads that database (plus any not-yet-saved data) to build the display.
+- **Finding your SSD:** the app asks Windows which physical disk hosts the system drive, then reads that disk's details (model, type, bus, size). Everything else is ignored. If the SSD also holds other partitions, they count as part of the SSD, because wear happens on the physical drive.
+- **Exact writes:** every 5 seconds it reads the write counter of that one physical disk and stores the difference.
+- **App attribution:** it reads each app's cumulative write counter (via [`psutil`](https://github.com/giampaolo/psutil)). For the busiest writers it counts how many of their open files are on the SSD versus elsewhere, and charges only the SSD's share. Apps with no files on the SSD are excluded, and apps that can't be inspected are listed as "no evidence" and not charged. Only aggregate totals are kept for "elsewhere", never per app and never per drive.
+- **Scaling:** app counters include cached data and non-disk I/O such as pipes and network traffic, so they can far exceed what the SSD received. The Top 10 therefore shows each app's estimate scaled to the SSD's real counter (never scaled up), with the raw app figure beside it.
+- **SMART:** a separate thread reads the drive every 5 minutes. NVMe drives are queried through the Windows storage API; SATA SSDs through smartctl.
+- **Storage:** `C:\Users\<you>\ssd_write_monitor.db`, with a log in `ssd_writewatch.log`. Exact per-disk history from older versions is imported for your system SSD only. To reset, use **Clear history**.
 
-- Database location: `C:\Users\<you>\ssd_write_monitor.db`
-- Sampling interval and save interval: constants at the top of `ssd_write_monitor_v2.py`
-- Alert threshold and theme: saved in the same database
+**SMART access:** run the monitor as Administrator (the launcher does this). For a SATA system SSD, also run `winget install smartmontools`; the launcher offers this once.
 
-To reset everything, use **Clear history** in the app, or quit it and delete the database file.
+**Diagnostics:** run `Diagnose_SSD_Monitor.bat` (or `python ssd_write_monitor_v5.py --check`) to see exactly what works on your PC: Python, packages, administrator rights, which disk C: maps to, the disk counter and each SMART source.
 
 ---
 
 ## Limitations
 
-- **Process counters are not NAND wear.** Windows' per-process write counter includes all file I/O a process issues, including writes that land in the cache and some pipe or network I/O. Treat the Top 10 as a strong pointer to the culprit, and the **Physical disk writes** figure as the true total. Even that figure does not include write amplification inside the SSD.
-- **Short-lived processes can be missed.** A process that starts and exits between two 10-second samples won't be counted.
-- **Administrator rights are needed to see everything.** Without them, protected and system processes are skipped.
-- **Windows only.** It is built for Windows 10 and 11.
-- **Measures, doesn't fix.** It tells you who is writing. What to do about it is up to you.
+- **Per-app numbers are still estimates.** Windows reports each app's total writes, not which drive they went to, so the split comes from open-file evidence. Apps that write through briefly opened files, or that can't be inspected, show up as "no evidence". The disk counter, SMART and the trend chart are exact.
+- **App counters over-count disk writes.** They include cached, overwritten and non-disk I/O, which is why browsers often rank first. Use the Check tab to see the ratio on your PC.
+- **Short-lived processes can be missed** by the per-app view, though the disk counter still includes their writes (shown as "not accounted for by apps").
+- **SMART needs Administrator rights.** Reading NVMe health this way depends on your drive and driver exposing it; if it doesn't, the app falls back to smartctl and then Windows reliability counters, and the Health tab says which source it used.
+- **The endurance outlook is a rough estimate.** It needs at least 2% life used, or a rated TBW from your drive's spec sheet, and assumes your future writing matches the recent past.
+- **Write amplification is only shown** when the drive reports NAND writes, which many don't.
+- **Windows only.**
 
 ---
 
 ## FAQ
 
 **Will this itself wear out my SSD?**
-No. It writes a few kilobytes to its database once a minute.
+No. It writes a few kilobytes to its database every 30 seconds.
 
 **Does it send any data anywhere?**
 No. Everything stays on your machine.
@@ -138,8 +149,7 @@ Issues and pull requests are welcome. Ideas that would be useful:
 
 ## License
 
-Copyright (c) 2026 Avram Virgil
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT. Add a `LICENSE` file to the repository root, which GitHub can generate for you when you create the repo.
 
 ---
 
